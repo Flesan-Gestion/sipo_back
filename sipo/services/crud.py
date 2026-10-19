@@ -151,6 +151,37 @@ def user_can_edit_obra(obra: SipoObra, user) -> bool:
     return user_can_access_obra(obra, user)
 
 
+def user_is_obra_adm(obra: SipoObra, user) -> bool:
+    email = _actor_email(user)
+    return bool(email) and email == _normalize_email(obra.cf_rrhh_sip_adm)
+
+
+def user_is_obra_asistente(obra: SipoObra, user) -> bool:
+    email = _actor_email(user)
+    return bool(email) and email == _normalize_email(obra.cf_rrhh_sip_as)
+
+
+def user_can_aprobar_contratacion(obra: SipoObra, user) -> bool:
+    """Admin/RRHH o admin de obra (cf_rrhh_sip_adm). Asistente no."""
+    rol_id = _user_rol_id(user)
+    if rol_id in (SIPO_ROL_ADMIN, SIPO_ROL_RRHH):
+        return True
+    return user_is_obra_adm(obra, user)
+
+
+def user_can_toggle_seleccion(obra: SipoObra, user) -> bool:
+    """Admin/RRHH, admin de obra o asistente (checkbox individual)."""
+    rol_id = _user_rol_id(user)
+    if rol_id in (SIPO_ROL_ADMIN, SIPO_ROL_RRHH):
+        return True
+    return user_is_obra_adm(obra, user) or user_is_obra_asistente(obra, user)
+
+
+def user_can_seleccionar_todos(obra: SipoObra, user) -> bool:
+    """Admin/RRHH o admin de obra. Asistente no (paridad legado)."""
+    return user_can_aprobar_contratacion(obra, user)
+
+
 def get_obra_for_user(sip_id: int, user) -> SipoObra:
     obra = (
         SipoObra.objects.using('sip_db')

@@ -8,20 +8,20 @@ from ..constants import (
     SIPO_CANDIDATO_CONTRATADO_SAP,
     SIPO_CANDIDATO_SELECCIONADO,
     SIPO_CANDIDATO_SIN_SELECCION,
-    SIPO_ROL_ADMIN,
-    SIPO_ROL_RRHH,
 )
 from ..models import SipoCandidatoObra
-from .crud import get_obra_for_user
+from .crud import (
+    get_obra_for_user,
+    user_can_seleccionar_todos,
+    user_can_toggle_seleccion,
+)
 
 
-def _require_admin_rrhh(user) -> None:
-    rol_id = int(getattr(user, 'sip_rol_id', -1))
-    if rol_id not in (SIPO_ROL_ADMIN, SIPO_ROL_RRHH):
-        raise APIException(
-            "Don't have access to this resource",
-            status.HTTP_403_FORBIDDEN,
-        )
+def _deny() -> None:
+    raise APIException(
+        "Don't have access to this resource",
+        status.HTTP_403_FORBIDDEN,
+    )
 
 
 def _get_candidato_activo(sip_id: int, candidato_id: str) -> SipoCandidatoObra:
@@ -86,8 +86,9 @@ def _apply_seleccion_update(
 
 
 def toggle_seleccion_candidato(*, sip_id: int, candidato_id: str, user) -> SipoCandidatoObra:
-    _require_admin_rrhh(user)
-    get_obra_for_user(sip_id, user)
+    obra = get_obra_for_user(sip_id, user)
+    if not user_can_toggle_seleccion(obra, user):
+        _deny()
     candidato = _get_candidato_activo(sip_id, candidato_id)
 
     current = int(candidato.cf_rrhh_sip_obra_candidato_seleccionado or 0)
@@ -116,8 +117,9 @@ def toggle_seleccion_candidato(*, sip_id: int, candidato_id: str, user) -> SipoC
 
 
 def seleccionar_todos_candidatos(*, sip_id: int, seleccionado: int, user) -> dict:
-    _require_admin_rrhh(user)
-    get_obra_for_user(sip_id, user)
+    obra = get_obra_for_user(sip_id, user)
+    if not user_can_seleccionar_todos(obra, user):
+        _deny()
 
     if seleccionado not in (SIPO_CANDIDATO_SIN_SELECCION, SIPO_CANDIDATO_SELECCIONADO):
         raise APIException(

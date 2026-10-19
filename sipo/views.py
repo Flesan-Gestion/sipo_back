@@ -378,7 +378,7 @@ class SipoCandidatoDocumentoView(APIView):
 
 
 class SipoCandidatoToggleSeleccionView(APIView):
-    permission_classes = [IsSipoAdminOrRrhh]
+    permission_classes = [IsSipoAuthenticated]
 
     def post(self, request, sip_id, candidato_id):
         candidato = toggle_seleccion_candidato(
@@ -391,7 +391,7 @@ class SipoCandidatoToggleSeleccionView(APIView):
 
 
 class SipoCandidatoToggleSeleccionByIdView(APIView):
-    permission_classes = [IsSipoAdminOrRrhh]
+    permission_classes = [IsSipoAuthenticated]
 
     def post(self, request, candidato_id):
         from rest_framework import status
@@ -420,7 +420,7 @@ class SipoCandidatoToggleSeleccionByIdView(APIView):
 
 
 class SipoCandidatosSeleccionarTodosView(APIView):
-    permission_classes = [IsSipoAdminOrRrhh]
+    permission_classes = [IsSipoAuthenticated]
 
     def post(self, request, sip_id):
         serializer = SipoSeleccionarTodosSerializer(data=request.data)
@@ -442,7 +442,7 @@ class SipoSyncSapView(APIView):
 
 
 class SipoAprobarContratacionView(APIView):
-    permission_classes = [IsSipoAdminOrRrhh]
+    permission_classes = [IsSipoAuthenticated]
 
     def post(self, request, sip_id):
         result = aprobar_contratacion_obra(sip_id=int(sip_id), user=request.user)

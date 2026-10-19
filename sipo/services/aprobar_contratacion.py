@@ -9,18 +9,16 @@ from ..constants import (
     SIPO_CANDIDATO_ACTIVO,
     SIPO_CANDIDATO_CONTRATADO_SAP,
     SIPO_CANDIDATO_SELECCIONADO,
-    SIPO_ROL_ADMIN,
-    SIPO_ROL_RRHH,
     SIPO_STATUS_APROBADA,
     SIPO_STATUS_EN_REVISION,
     SIPO_STATUS_FINALIZADA,
 )
 from ..models import SipoObra
 from .candidato_validaciones import calcular_bonos_mineria_obra
-from .crud import get_obra_for_user
+from .crud import get_obra_for_user, user_can_aprobar_contratacion
 from .estados import count_candidatos_activos
 from .kiptor import calcular_sueldos_kiptor_obra
-from .list import _actor_email, _user_rol_id
+from .list import _actor_email
 from .notifications import (
     send_email_contrato_disponible,
     send_email_obra_finalizada,
@@ -30,9 +28,8 @@ from .sap_sync.orchestrator import sync_candidatos_to_sap
 ESTADOS_APROBAR_CONTRATACION = (SIPO_STATUS_EN_REVISION, SIPO_STATUS_APROBADA)
 
 
-def _require_admin_rrhh(user) -> None:
-    rol_id = _user_rol_id(user)
-    if rol_id not in (SIPO_ROL_ADMIN, SIPO_ROL_RRHH):
+def _require_can_aprobar(obra: SipoObra, user) -> None:
+    if not user_can_aprobar_contratacion(obra, user):
         raise APIException(
             "Don't have access to this resource",
             status.HTTP_403_FORBIDDEN,
@@ -119,8 +116,8 @@ def _candidatos_seleccionados_activos(sip_id: int):
 
 
 def aprobar_contratacion_obra(*, sip_id: int, user) -> dict:
-    _require_admin_rrhh(user)
     obra = get_obra_for_user(sip_id, user)
+    _require_can_aprobar(obra, user)
     current = int(obra.cf_rrhh_sip_status)
 
     if current not in ESTADOS_APROBAR_CONTRATACION:

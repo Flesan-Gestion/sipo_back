@@ -102,6 +102,9 @@ class SipoObraListSerializer(serializers.ModelSerializer):
 class SipoObraDetailSerializer(serializers.ModelSerializer):
     estado_label = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
+    can_aprobar_contratacion = serializers.SerializerMethodField()
+    can_toggle_seleccion = serializers.SerializerMethodField()
+    can_seleccionar_todos = serializers.SerializerMethodField()
     acciones_estado = serializers.SerializerMethodField()
     candidatos_count = serializers.SerializerMethodField()
     candidatos_seleccionados_count = serializers.SerializerMethodField()
@@ -131,6 +134,9 @@ class SipoObraDetailSerializer(serializers.ModelSerializer):
             'cf_rrhh_sip_status_date',
             'cf_rrhh_sip_status_user',
             'can_edit',
+            'can_aprobar_contratacion',
+            'can_toggle_seleccion',
+            'can_seleccionar_todos',
             'acciones_estado',
             'candidatos_count',
             'candidatos_seleccionados_count',
@@ -146,6 +152,27 @@ class SipoObraDetailSerializer(serializers.ModelSerializer):
             return False
         from .services.crud import user_can_edit_obra
         return user_can_edit_obra(obj, request.user)
+
+    def get_can_aprobar_contratacion(self, obj):
+        request = self.context.get('request')
+        if not request:
+            return False
+        from .services.crud import user_can_aprobar_contratacion
+        return user_can_aprobar_contratacion(obj, request.user)
+
+    def get_can_toggle_seleccion(self, obj):
+        request = self.context.get('request')
+        if not request:
+            return False
+        from .services.crud import user_can_toggle_seleccion
+        return user_can_toggle_seleccion(obj, request.user)
+
+    def get_can_seleccionar_todos(self, obj):
+        request = self.context.get('request')
+        if not request:
+            return False
+        from .services.crud import user_can_seleccionar_todos
+        return user_can_seleccionar_todos(obj, request.user)
 
     def get_acciones_estado(self, obj):
         request = self.context.get('request')
