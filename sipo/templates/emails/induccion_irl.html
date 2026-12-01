@@ -1,0 +1,45 @@
+{% extends "emails/base_sip_obra.html" %}
+{% block body %}
+<tr>
+  <td style="padding:0 60px;">
+    <span style="font-weight:bold;">Hola{% if nombre %} {{ nombre }}{% endif %},</span>
+  </td>
+</tr>
+<tr><td height="10" style="height:10px;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr>
+  <td style="padding:0 60px;">
+    <span style="text-align:justify;">
+      Tu ficha de ingreso fue aprobada. Antes de tu primer día en la obra tienes que hacer tu inducción de seguridad.
+      Puedes hacerla desde tu teléfono, cuando quieras y por partes: tu avance queda guardado y, para seguir, vuelves a abrir
+      este mismo enlace.
+    </span>
+  </td>
+</tr>
+<tr><td height="10" style="height:10px;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr>
+  <td style="padding:0 60px;color:#4d4d4d;">
+    {% if obra %}<div><strong>Obra:</strong> {{ obra }}</div>{% endif %}
+    {% if cargo %}<div><strong>Cargo:</strong> {{ cargo }}</div>{% endif %}
+  </td>
+</tr>
+<tr><td height="24" style="height:24px;line-height:24px;font-size:14px;">&nbsp;<br>&nbsp;</td></tr>
+<tr>
+  <td style="padding:8px 60px 16px;text-align:center;">
+    <a href="{{ portal_url }}" style="background-color:#FC0404;color:white;text-decoration:none;padding:10px 15px;border-radius:10px;text-align:center;display:inline-block;min-width:300px;">HACER MI INDUCCIÓN</a>
+  </td>
+</tr>
+<tr>
+  <td style="padding:8px 60px 0;text-align:center;">
+    <img src="cid:qr_induccion" alt="Código QR de tu inducción" width="180" height="180" border="0" style="display:block;margin:0 auto;border:0;" data-qr="data:image/png;base64,{{ qr_base64 }}">
+  </td>
+</tr>
+<tr><td height="16" style="height:16px;font-size:0;line-height:0;">&nbsp;</td></tr>
+<tr>
+  <td style="padding:0 60px;color:#4d4d4d;font-size:11pt;">
+    <div style="margin-bottom:6px;">Para entrar te pediremos los 4 últimos dígitos de tu RUT (sin el dígito verificador) y tu fecha de nacimiento.</div>
+    {% if vence %}<div style="margin-bottom:6px;">El enlace sirve hasta el {{ vence }}.</div>{% endif %}
+    <div style="margin-bottom:6px;">El primer día, en la tablet de la obra, recibes tu equipo de protección personal y firmas tu inducción.</div>
+    <div>El enlace es personal: no lo compartas. Si te llega otro correo con un enlace nuevo, usa ese: el anterior deja de servir.</div>
+  </td>
+</tr>
+{% endblock %}

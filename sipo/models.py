@@ -326,3 +326,5 @@ from .models_ficha import SipoFichaIngreso  # noqa: E402,F401
 from .models_historial import SipoSolicitudHistorial  # noqa: E402,F401
 from .models_portal import SipoCandidatoAcceso  # noqa: E402,F401
 from .models_ficha_acceso import SipoFichaAcceso  # noqa: E402,F401
+from .models_rango_sueldo import SipoRangoSueldoCargo  # noqa: E402,F401
+from .models_builder_empresa import SipoObraBuilderEmpresa  # noqa: E402,F401

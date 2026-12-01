@@ -8,7 +8,10 @@ from .serializers_cargos_horarios import (
     SipoConfigCargoToggleSerializer,
     SipoConfigHorarioAssignSerializer,
     SipoConfigHorarioDeleteSerializer,
+    SipoConfigRangoSueldoSerializer,
 )
+from .services.maestros import get_cargos_catalogo
+from .services.rangos_sueldo import eliminar_rango_sueldo, guardar_rango_sueldo, list_rangos_sueldo
 from .services.cargos_horarios import (
     assign_cargo_empresa,
     assign_horario_empresa,
@@ -102,3 +105,38 @@ class SipoConfigHorariosView(APIView):
             external_code=data['external_code'],
         )
         return ApiResponseSuccess({'ok': True}).response()
+
+
+def _guardar_rango(request, rango_id: int | None = None) -> dict:
+    serializer = SipoConfigRangoSueldoSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    return guardar_rango_sueldo(
+        cargo=data['cargo'],
+        sueldo=data['sueldo'],
+        actualizado_por=getattr(request.user, 'email', None),
+        rango_id=rango_id,
+    )
+
+
+class SipoConfigRangosSueldoView(APIView):
+    permission_classes = [IsSipoAdmin]
+
+    def get(self, request):
+        return ApiResponseSuccess(
+            {'rangos': list_rangos_sueldo(), 'catalogo': get_cargos_catalogo()}
+        ).response()
+
+    def post(self, request):
+        return ApiResponseSuccess(_guardar_rango(request)).response()
+
+
+class SipoConfigRangoSueldoDetailView(APIView):
+    permission_classes = [IsSipoAdmin]
+
+    def put(self, request, rango_id: int):
+        return ApiResponseSuccess(_guardar_rango(request, rango_id)).response()
+
+    def delete(self, request, rango_id: int):
+        eliminar_rango_sueldo(rango_id)
+        return ApiResponseSuccess({'id': rango_id, 'deleted': True}).response()

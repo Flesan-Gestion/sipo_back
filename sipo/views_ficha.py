@@ -9,7 +9,8 @@ from rest_framework.views import APIView
 
 from utils.responses import ApiResponseSuccess
 
-from .constants import SIPO_ROL_SUPERVISOR
+from .constants import SIPO_ROL_JEFE_TERRENO, SIPO_ROL_SUPERVISOR
+from .models_ficha import SipoFichaIngreso
 from .permissions import IsSipoAuthenticated
 from .serializers_ficha import (
     SipoFichaIngresoDetailSerializer,
@@ -18,15 +19,20 @@ from .serializers_ficha import (
     SipoFichaRsCcWriteSerializer,
 )
 from .services.fichas import (
+    _actor_email,
     aprobar_ficha,
     create_ficha,
     eliminar_ficha,
     ficha_es_editable,
     get_ficha_for_user,
     list_fichas,
+    normalize_ficha_estado,
     rechazar_ficha,
     retroceder_ficha,
     update_ficha,
+    user_can_aprobar_ficha,
+    user_can_rechazar_ficha,
+    user_can_reenviar_induccion,
 )
 from .services.pdf_ficha import build_ficha_pdf
 
@@ -44,6 +50,13 @@ FICHA_REQUIRED_DOCS = (
     ('doc_salud', 'certificadoSalud'),
     ('doc_cedula', 'copiaCedula'),
 )
+
+
+ROLES_SOLO_PARTE_INICIAL = (SIPO_ROL_SUPERVISOR, SIPO_ROL_JEFE_TERRENO)
+
+
+def _solo_parte_inicial(request) -> bool:
+    return int(getattr(request.user, 'sip_rol_id', -1) or -1) in ROLES_SOLO_PARTE_INICIAL
 
 
 def _multipart_data(request) -> dict:
@@ -102,7 +115,7 @@ class SipoFichasListCreateView(APIView):
         data = _multipart_data(request)
         solo_rrhh = str(data.get('solo_rrhh') or '').lower() in ('1', 'true', 'si')
         solo_supervisor = str(data.get('solo_supervisor') or '').lower() in ('1', 'true', 'si')
-        if int(getattr(request.user, 'sip_rol_id', -1) or -1) == SIPO_ROL_SUPERVISOR:
+        if _solo_parte_inicial(request):
             solo_supervisor = True
             data = {**data, 'solo_supervisor': '1'}
         rs_cc = SipoFichaRsCcWriteSerializer(data=data)
@@ -147,7 +160,7 @@ class SipoFichaDetailView(APIView):
         files = request.FILES
         solo_rrhh = str(data.get('solo_rrhh') or '').lower() in ('1', 'true', 'si')
         solo_supervisor = str(data.get('solo_supervisor') or '').lower() in ('1', 'true', 'si')
-        if int(getattr(request.user, 'sip_rol_id', -1) or -1) == SIPO_ROL_SUPERVISOR:
+        if _solo_parte_inicial(request):
             solo_supervisor = True
             data = {**data, 'solo_supervisor': '1'}
         if solo_supervisor or solo_rrhh or 'rut' in data or 'nombres' in data:
@@ -247,6 +260,8 @@ class SipoFichaAprobarView(APIView):
     def post(self, request, ficha_id: int):
         ficha = aprobar_ficha(ficha_id=ficha_id, user=request.user)
         payload = SipoFichaIngresoDetailSerializer(ficha, context={'request': request}).data
+        # Al quedar aprobada se envía el correo de la inducción de seguridad: si se envió o por qué no (None si no corresponde).
+        payload['induccion_irl'] = getattr(ficha, 'induccion_irl', None)
         return ApiResponseSuccess(payload).response()
 
 
@@ -276,3 +291,66 @@ class SipoFichaRetrocederView(APIView):
         ficha = retroceder_ficha(ficha_id=ficha_id, user=request.user)
         payload = SipoFichaIngresoDetailSerializer(ficha, context={'request': request}).data
         return ApiResponseSuccess(payload).response()
+
+
+class SipoFichaContextoJefeTerrenoView(APIView):
+    permission_classes = [IsSipoAuthenticated]
+
+    def get(self, request):
+        from .services.jefe_terreno import get_contexto_jefe_terreno
+
+        email = getattr(request.user, 'email', None) or getattr(request.user, 'username', None)
+        return ApiResponseSuccess(get_contexto_jefe_terreno(email)).response()
+
+
+class SipoFichaRangosSueldoView(APIView):
+    permission_classes = [IsSipoAuthenticated]
+
+    def get(self, request):
+        from .services.rangos_sueldo import list_rangos_sueldo
+
+        return ApiResponseSuccess(list_rangos_sueldo()).response()
+
+
+class SipoFichaInduccionView(APIView):
+    """Inducción de seguridad (plataforma IRL) de la ficha: avance y estado del enlace que se envió por correo al aprobarla. La
+    sección 7 de la declaración se marca solo en IRL. Si IRL no está configurado o no responde, la ficha sigue igual."""
+
+    permission_classes = [IsSipoAuthenticated]
+
+    def get(self, request, ficha_id: int):
+        ficha = get_ficha_for_user(ficha_id, request.user)
+        from .services.irl import IrlError, correo_de_la_persona, estado_induccion, irl_configurado
+
+        base = {
+            'aprobada': normalize_ficha_estado(ficha.estado) == SipoFichaIngreso.ESTADO_APROBADA,
+            'correo': correo_de_la_persona(ficha),
+            'puede_reenviar': user_can_reenviar_induccion(ficha, request.user),
+        }
+        if not irl_configurado():
+            return ApiResponseSuccess({**base, 'configurado': False, 'induccion': None, 'puede_reenviar': False}).response()
+        try:
+            induccion = estado_induccion(ficha_id)
+        except IrlError as exc:
+            return ApiResponseSuccess({**base, 'configurado': True, 'induccion': None, 'error': exc.mensaje}).response()
+        return ApiResponseSuccess({**base, 'configurado': True, 'induccion': induccion}).response()
+
+
+class SipoFichaInduccionCorreoView(APIView):
+    """RRHH (o un administrador) reenvía a la persona el correo con el enlace a su inducción de seguridad: IRL crea un enlace nuevo y
+    el anterior deja de servir. Sirve también si el envío falló al aprobar la ficha, o para fichas aprobadas antes de que existiera."""
+
+    permission_classes = [IsSipoAuthenticated]
+
+    def post(self, request, ficha_id: int):
+        from rest_framework.exceptions import PermissionDenied, ValidationError
+
+        from .services.irl import enviar_induccion_por_correo
+
+        ficha = get_ficha_for_user(ficha_id, request.user)
+        if not user_can_reenviar_induccion(ficha, request.user):
+            raise PermissionDenied('El correo de la inducción lo reenvía RRHH o un administrador, con la ficha aprobada.')
+        resultado = enviar_induccion_por_correo(ficha)
+        if not resultado.get('enviado'):
+            raise ValidationError({'induccion': [resultado.get('error') or 'No se pudo enviar el correo.']})
+        return ApiResponseSuccess(resultado).response()

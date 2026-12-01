@@ -58,6 +58,6 @@ def list_personal_planta(centro_costo: str) -> list[dict]:
             'user_id': uid,
             'nombre': nom,
             'correo': mail,
-            'label': personal_planta_label(nom, mail),
+            'label': nom or mail or uid,
         })
     return items

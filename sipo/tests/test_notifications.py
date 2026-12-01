@@ -200,16 +200,16 @@ class InvitacionColaboradorTests(TestCase):
         mail.outbox.clear()
         self.user = MagicMock()
         self.user.is_authenticated = True
-        self.user.sip_rol_id = 4
-        self.user.email = 'supervisor@flesan.cl'
+        self.user.sip_rol_id = 5
+        self.user.email = 'jefe.terreno@flesan.cl'
         self.user.id = 40
         self.user.pk = 40
 
-    def test_guardar_supervisor_incluye_link_y_qr(self):
+    def test_guardar_jefe_terreno_incluye_link_y_qr(self):
         from sipo.models_ficha import SipoFichaIngreso
         from sipo.services.fichas import create_ficha
 
-        with patch('sipo.services.fichas.get_scope_for_user', return_value={'is_admin': True}):
+        with patch('sipo.services.jefe_terreno._colaborador_por_correo', return_value=None):
             with patch('sipo.services.fichas.resolve_ficha_catalog_fields', return_value={}):
                 ficha = create_ficha(
                     data={

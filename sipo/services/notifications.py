@@ -458,62 +458,8 @@ def _qr_png(url: str) -> bytes:
     return buffer.getvalue()
 
 
-def _ficha_historial_url() -> str:
-    origin = (getattr(settings, 'SIPO_PUBLIC_ORIGIN', '') or 'http://localhost:5173').rstrip('/')
-    return f'{origin}/panel/ficha-ingreso/historial'
-
-
-def _ficha_colaborador_nombre(ficha) -> str:
-    parts = [
-        getattr(ficha, 'nombres', None),
-        getattr(ficha, 'apellido_paterno', None),
-        getattr(ficha, 'apellido_materno', None),
-    ]
-    return ' '.join(p.strip() for p in parts if p and str(p).strip())
-
-
-def send_email_pendiente_jefe_terreno(ficha_id: int) -> dict[str, Any]:
-    """Aviso al correo Jefe de Terreno (campo correo_admin_obra) para aprobar la ficha."""
-    from ..models_ficha import SipoFichaIngreso
-
-    ficha = SipoFichaIngreso.objects.filter(pk=ficha_id).first()
-    if not ficha:
-        return {'sent': False, 'skipped': True, 'reason': 'ficha_no_encontrada'}
-
-    dest = _normalize_email(ficha.correo_admin_obra)
-    if not dest:
-        return {'sent': False, 'skipped': True, 'reason': 'sin_correo_jefe_terreno'}
-
-    portal_url = _ficha_historial_url()
-    html = _render(
-        'emails/ficha_pendiente_jefe_terreno.html',
-        _base_context(
-            header_img='NE_Solicitud_de_incorporacion.jpg',
-            portal_url=portal_url,
-            ficha_id=ficha.id,
-            colaborador=_ficha_colaborador_nombre(ficha),
-            cargo=ficha.cargo or '',
-            empresa=ficha.razon_social_nombre or '',
-            obra=ficha.obra or '',
-            centro_costo=ficha.centro_costo_nombre or ficha.centro_costo_id or '',
-        ),
-    )
-    result = send_sipo_email(
-        SipoEmailMessage(
-            subject=f'{_subject_prefix()} [SIPO] Ficha #{ficha.id} pendiente de aprobación (Jefe de Terreno)',
-            html_body=html,
-            intended_recipients=_unique_emails(dest),
-            notification_key='ficha_pendiente_jefe_terreno',
-        )
-    )
-    payload = dict(result or {})
-    payload['correo'] = dest
-    payload['portal_url'] = portal_url
-    return payload
-
-
 def send_email_invitacion_colaborador(ficha_id: int) -> dict[str, Any]:
-    """Enlace y QR al correo_colaborador al guardar la ficha del supervisor."""
+    """Enlace y QR al correo_colaborador al guardar la parte inicial de la ficha (Jefe de Terreno)."""
     import base64
 
     from ..models_ficha import SipoFichaIngreso
@@ -559,3 +505,50 @@ def send_email_invitacion_colaborador(ficha_id: int) -> dict[str, Any]:
         SipoFichaAcceso.objects.filter(ficha_id=ficha.id).update(updated_at=now)
         payload['invitacion_enviada_at'] = now.isoformat()
     return payload
+
+
+def _fecha_vencimiento(vence_at: str | None) -> str:
+    """La fecha en que vence la inducción (IRL la manda en ISO, en UTC) como «dd/mm/aaaa», en la hora de Chile; vacío si no viene."""
+    if not vence_at:
+        return ''
+    from datetime import datetime, timezone as dt_timezone
+
+    try:
+        fecha = datetime.fromisoformat(str(vence_at).replace('Z', '+00:00'))
+    except ValueError:
+        return ''
+    if timezone.is_naive(fecha):
+        fecha = fecha.replace(tzinfo=dt_timezone.utc)
+    return timezone.localtime(fecha).strftime('%d/%m/%Y')
+
+
+def send_email_induccion_irl(ficha, *, url: str, vence_at: str | None = None) -> dict[str, Any]:
+    """Enlace personal (y su QR) a la inducción de seguridad en la plataforma IRL, al correo de la persona, cuando RRHH aprueba su
+    ficha o reenvía el correo. Es su única entrada: con el mismo enlace vuelve cuando quiera y sigue donde quedó, hasta que la
+    inducción vence."""
+    import base64
+
+    from .irl import correo_de_la_persona
+
+    png = _qr_png(url)
+    nombre = (ficha.nombres or '').strip().split(' ')[0].capitalize() if ficha.nombres else ''
+    html = _render(
+        'emails/induccion_irl.html',
+        _base_context(
+            portal_url=url,
+            qr_base64=base64.b64encode(png).decode('ascii'),
+            nombre=nombre,
+            cargo=ficha.cargo or '',
+            obra=ficha.obra or ficha.centro_costo_nombre or '',
+            vence=_fecha_vencimiento(vence_at),
+        ),
+    )
+    return send_sipo_email(
+        SipoEmailMessage(
+            subject=f'{_subject_prefix()} [SIP OBRA] Tu inducción de seguridad',
+            html_body=html,
+            intended_recipients=_unique_emails(correo_de_la_persona(ficha)),
+            notification_key='induccion_irl',
+            inline_images=[('qr_induccion', png)],
+        )
+    )

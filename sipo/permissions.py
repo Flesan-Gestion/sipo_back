@@ -31,10 +31,7 @@ SUPERVISOR_ALLOWED_PREFIXES = (
     '/sipo/candidatos/validar-rut',
 )
 
-JEFE_TERRENO_ALLOWED_PREFIXES = (
-    '/api/sipo/fichas',
-    '/sipo/fichas',
-)
+JEFE_TERRENO_ALLOWED_PREFIXES = SUPERVISOR_ALLOWED_PREFIXES
 
 OBRA_IMPLICITO_BLOCKED_PREFIXES = (
     '/api/sipo/fichas',

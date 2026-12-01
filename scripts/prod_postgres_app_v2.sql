@@ -116,6 +116,16 @@ CREATE TABLE IF NOT EXISTS sipo_ficha_acceso (
     updated_at TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sipo_rango_sueldo_cargo (
+    id BIGSERIAL PRIMARY KEY,
+    cargo VARCHAR(255) NOT NULL UNIQUE,
+    sueldo_min INTEGER NOT NULL CHECK (sueldo_min >= 0),
+    sueldo_max INTEGER NOT NULL CHECK (sueldo_max >= 0),
+    actualizado_por VARCHAR(150) NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
 -- Verificación
 SELECT table_name
 FROM information_schema.tables

@@ -10,12 +10,15 @@ from django.conf import settings
 from django.db import connections
 from django.db.utils import OperationalError, ProgrammingError
 from requests.exceptions import RequestException, Timeout
+from rest_framework import status
+from rest_framework.exceptions import APIException
 
 from ..constants import (
     SIPO_CANDIDATO_ACTIVO,
     SIPO_CANDIDATO_SELECCIONADO,
 )
 from ..models import SipoCandidatoObra, SipoObra
+from ..models_builder_empresa import SipoObraBuilderEmpresa
 from .rut_validation import _ibuilder_session_cookie
 
 logger = logging.getLogger(__name__)
@@ -55,6 +58,7 @@ LEFT JOIN builder_empresas ON (
         WHEN b.id IS NOT NULL THEN b.id
     END
     AND (builder_empresas.subcontrato = '' OR builder_empresas.subcontrato IS NULL)
+    AND (%s = '' OR builder_empresas.id = %s)
 )
 LEFT JOIN (
     SELECT MAX(id) AS id, nombre, id_proyecto
@@ -230,10 +234,111 @@ def _last_names(candidato: SipoCandidatoObra) -> str:
     return ' '.join(p.strip() for p in parts if p and str(p).strip()).upper()
 
 
-def _load_builder_context(*, sip_id: int, candidato_id: str) -> dict[str, Any] | None:
+LIST_EMPRESAS_BUILDER_SQL = """
+SELECT DISTINCT be.id, be.nombre, be.rut
+FROM (
+    SELECT
+        CASE
+            WHEN bp.id IS NOT NULL THEN bp.id
+            WHEN c.id IS NOT NULL THEN c.id
+            WHEN a.id IS NOT NULL THEN a.id
+            WHEN b.id IS NOT NULL THEN b.id
+        END AS id_proyecto
+    FROM (SELECT %s AS rut, %s AS uni, %s AS dep, %s AS cc) o
+    LEFT JOIN builder_proyectos bp ON (
+        CASE
+            WHEN SUBSTRING(o.cc, -2, 2) IN ('PU', 'NS', 'GG')
+            THEN SUBSTRING(o.cc, 1, CHAR_LENGTH(o.cc) - 2)
+            ELSE o.cc
+        END = bp.costcenterintegration
+    )
+    LEFT JOIN builder_proyectos a ON o.uni = a.costcenterintegration
+    LEFT JOIN builder_proyectos b ON o.rut = b.costcenterintegration
+    LEFT JOIN builder_proyectos c ON o.dep = c.costcenterintegration
+) p
+INNER JOIN builder_empresas be
+    ON be.id_proyecto = p.id_proyecto
+   AND (be.subcontrato IS NULL OR be.subcontrato = '')
+ORDER BY be.nombre
+"""
+
+
+def list_empresas_builder(*, rut: str, uni: str, dep: str, cc: str) -> list[dict]:
+    """Empresas Builder sin subcontrato del proyecto que resuelve la solicitud."""
     try:
         with connections[SIP_DB].cursor() as cursor:
-            cursor.execute(BUILDER_WORKER_CONTEXT_SQL, [sip_id, candidato_id])
+            cursor.execute(
+                LIST_EMPRESAS_BUILDER_SQL,
+                [(rut or '').strip(), (uni or '').strip(), (dep or '').strip(), (cc or '').strip()],
+            )
+            rows = cursor.fetchall()
+    except (OperationalError, ProgrammingError, KeyError) as exc:
+        logger.warning('builder empresas lookup failed: %s', exc)
+        return []
+    return [
+        {'id': str(row[0]), 'nombre': (row[1] or '').strip(), 'rut': (row[2] or '').strip()}
+        for row in rows
+        if row[0]
+    ]
+
+
+def elegir_empresa_builder(empresas: list[dict], empresa_id: str | None) -> dict | None:
+    """Una empresa se toma sola. Si hay varias, hace falta la elegida en el listado."""
+    if not empresas:
+        return None
+    if len(empresas) == 1:
+        return empresas[0]
+    elegido = (empresa_id or '').strip()
+    match = next((e for e in empresas if e['id'] == elegido), None)
+    if match is None:
+        raise APIException(
+            'Debe seleccionar la empresa de Builder',
+            status.HTTP_400_BAD_REQUEST,
+        )
+    return match
+
+
+def guardar_empresa_builder(obra: SipoObra, empresa_id: str | None) -> dict | None:
+    elegida = elegir_empresa_builder(
+        list_empresas_builder(
+            rut=obra.cf_rrhh_sip_rut or '',
+            uni=obra.cf_rrhh_sip_uni or '',
+            dep=obra.cf_rrhh_sip_dep or '',
+            cc=obra.cf_rrhh_sip_cc or '',
+        ),
+        empresa_id,
+    )
+    if elegida is None:
+        SipoObraBuilderEmpresa.objects.filter(sip_id=obra.cf_rrhh_sip_id).delete()
+        return None
+    SipoObraBuilderEmpresa.objects.update_or_create(
+        sip_id=obra.cf_rrhh_sip_id,
+        defaults={
+            'empresa_id': elegida['id'],
+            'empresa_nombre': elegida['nombre'],
+            'empresa_rut': elegida['rut'],
+        },
+    )
+    return elegida
+
+
+def empresa_builder_de_obra(sip_id: int) -> SipoObraBuilderEmpresa | None:
+    return SipoObraBuilderEmpresa.objects.filter(sip_id=sip_id).first()
+
+
+def _load_builder_context(
+    *,
+    sip_id: int,
+    candidato_id: str,
+    empresa_id: str = '',
+) -> dict[str, Any] | None:
+    empresa_id = (empresa_id or '').strip()
+    try:
+        with connections[SIP_DB].cursor() as cursor:
+            cursor.execute(
+                BUILDER_WORKER_CONTEXT_SQL,
+                [empresa_id, empresa_id, sip_id, candidato_id],
+            )
             row = cursor.fetchone()
             if not row:
                 return None
@@ -320,7 +425,12 @@ def crear_trabajador_ibuilder(candidato: SipoCandidatoObra, obra_context: SipoOb
     if not api_key:
         return _fail('Falta IBUILDER_API_TOKEN')
 
-    ctx = _load_builder_context(sip_id=sip_id, candidato_id=candidato_id)
+    guardada = empresa_builder_de_obra(sip_id)
+    ctx = _load_builder_context(
+        sip_id=sip_id,
+        candidato_id=candidato_id,
+        empresa_id=guardada.empresa_id if guardada else '',
+    )
     if not ctx or not ctx.get('id_builder'):
         return _fail(f'La obra no esta asociada a un ID en builder sip N° {sip_id}')
 

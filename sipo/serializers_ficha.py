@@ -187,6 +187,11 @@ class SipoFichaIngresoDetailSerializer(serializers.ModelSerializer):
             'banco',
             'metodo_pago',
             'numero_cuenta',
+            'emergencia_nombre',
+            'emergencia_parentesco',
+            'emergencia_telefono',
+            'talla_overol',
+            'numero_calzado',
             'sueldo_liquido',
             'dias_contrato',
             'cuenta_gasto',
@@ -477,6 +482,12 @@ class SipoFichaIngresoWriteSerializer(serializers.Serializer):
     metodo_pago = _ficha_opt_char(50)
     banco = _ficha_opt_char(100)
     numero_cuenta = _ficha_opt_char(50)
+    # Para la inducción de seguridad (IRL). Opcionales aquí; el portal de la persona los exige al enviar.
+    emergencia_nombre = _ficha_opt_char(150)
+    emergencia_parentesco = _ficha_opt_char(50)
+    emergencia_telefono = _ficha_opt_char(30)
+    talla_overol = _ficha_opt_char(10)
+    numero_calzado = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     sueldo_liquido = serializers.CharField(required=True, allow_blank=False, allow_null=False)
     cuenta_gasto = _ficha_req_char(150)
     tipo_contrato = _ficha_req_char(50)
@@ -553,6 +564,14 @@ class SipoFichaIngresoWriteSerializer(serializers.Serializer):
             errors['sueldo_liquido'] = [
                 f'El sueldo líquido no puede ser menor a ${fmt} CLP.'
             ]
+
+        from sipo.services.ficha_induccion import CAMPOS_INDUCCION, normalizar_campo_induccion
+
+        for campo in CAMPOS_INDUCCION:
+            if campo in attrs:
+                _, error = normalizar_campo_induccion(campo, attrs.get(campo))
+                if error:
+                    errors[campo] = [error]
 
         if errors:
             raise ValidationError(errors)

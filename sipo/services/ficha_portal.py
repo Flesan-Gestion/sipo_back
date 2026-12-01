@@ -8,9 +8,10 @@ from datetime import timedelta
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
 
-from ..models_ficha import SipoFichaIngreso
+from ..models_ficha import CALZADO_MAX, CALZADO_MIN, TALLAS_OVEROL, SipoFichaIngreso
 from ..models_ficha_acceso import SipoFichaAcceso
 from .candidato_portal import qr_svg_base64
+from .ficha_induccion import CAMPOS_INDUCCION, OBLIGATORIOS_INDUCCION, asignar_campos_induccion
 
 TOKEN_DIAS = 7
 
@@ -100,15 +101,19 @@ def resumen_ficha(token: str) -> dict:
         raise NotFound('Enlace inválido.')
     ficha = _ficha(acceso.ficha_id)
     bloqueado = acceso.expirado or acceso.estado == SipoFichaAcceso.COMPLETADO
-    datos = {campo: getattr(ficha, campo, None) for campo in CAMPOS}
+    datos = {campo: getattr(ficha, campo, None) for campo in (*CAMPOS, *CAMPOS_INDUCCION)}
     if not str(datos.get('email_personal') or '').strip():
         datos['email_personal'] = ficha.correo_colaborador or ''
     if hasattr(datos.get('fecha_nacimiento'), 'isoformat'):
         datos['fecha_nacimiento'] = datos['fecha_nacimiento'].isoformat()
     from .candidato_maestros import get_candidato_maestros
+    from .irl import irl_configurado
+
     return {
         'estado': 'EXPIRADO' if acceso.expirado else acceso.estado,
         'bloqueado': bloqueado,
+        # La inducción de seguridad le llega por correo cuando RRHH aprueba la ficha (es su única entrada): el portal solo lo avisa.
+        'induccion_por_correo': irl_configurado() and ficha.estado != SipoFichaIngreso.ESTADO_RECHAZADA,
         'cargo': ficha.cargo,
         'empresa': ficha.razon_social_nombre,
         'obra': ficha.obra,
@@ -121,6 +126,11 @@ def resumen_ficha(token: str) -> dict:
             'doc_cedula': bool(ficha.doc_cedula),
         },
         'catalogos': get_candidato_maestros(),
+        'opciones_induccion': {
+            'tallas_overol': list(TALLAS_OVEROL),
+            'calzado_min': CALZADO_MIN,
+            'calzado_max': CALZADO_MAX,
+        },
     }
 
 
@@ -144,6 +154,9 @@ def guardar_ficha_publica(*, token: str, data: dict, files) -> dict:
             ficha.fecha_nacimiento = _parse_date(valor)
         else:
             ficha.__setattr__(campo, (str(valor).strip() or None) if valor is not None else None)
+    errores_induccion = asignar_campos_induccion(ficha, data)
+    if errores_induccion:
+        raise ValidationError(errores_induccion)
     from .fichas import _assign_ficha_files
     _assign_ficha_files(ficha, files or {})
     if enviar:
@@ -162,6 +175,9 @@ def guardar_ficha_publica(*, token: str, data: dict, files) -> dict:
         }
         if str(data.get('jubilado') or '').strip() == '':
             faltan['jubilado'] = ['Este campo es obligatorio.']
+        for campo in OBLIGATORIOS_INDUCCION:
+            if getattr(ficha, campo, None) in (None, ''):
+                faltan[campo] = ['Este campo es obligatorio.']
         from .rut_validation import validar_rut_activo
 
         activo = validar_rut_activo(str(getattr(ficha, 'rut') or ''))

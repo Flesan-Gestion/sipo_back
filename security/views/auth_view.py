@@ -1,3 +1,5 @@
+import os
+
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException
@@ -11,6 +13,22 @@ from ..access import resolve_sipo_access_for_email
 from ..permissions import TokenAuth
 from ..repositories.auth_repository import AuthRepository
 from ..token_blacklist import TokenBlacklist
+
+
+def _login_email_overrides() -> dict[str, str]:
+    """Formato: origen:destino[,origen2:destino2]."""
+    raw = (os.getenv('AUTH_LOGIN_EMAIL_OVERRIDES') or '').strip()
+    mapping: dict[str, str] = {}
+    for pair in raw.split(','):
+        pair = pair.strip()
+        if not pair or ':' not in pair:
+            continue
+        origen, destino = pair.split(':', 1)
+        origen = origen.strip().lower()
+        destino = destino.strip().lower()
+        if origen and destino:
+            mapping[origen] = destino
+    return mapping
 
 
 class AuthView(ViewSet):
@@ -30,6 +48,9 @@ class AuthView(ViewSet):
         email = user_data.get('email')
         if not email or not user_data.get('email_verified'):
             raise APIException('Sign In Failed', status.HTTP_400_BAD_REQUEST)
+
+        email = _login_email_overrides().get(email, email)
+        user_data = {**user_data, 'email': email}
 
         access = resolve_sipo_access_for_email(email)
         if access is None:

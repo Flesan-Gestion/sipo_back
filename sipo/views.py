@@ -83,6 +83,21 @@ class SipoObraListView(APIView):
         return ApiResponseSuccess(item).response()
 
 
+class SipoBuilderEmpresasView(APIView):
+    permission_classes = [IsSipoAuthenticated]
+
+    def get(self, request):
+        from .services.builder_sync import list_empresas_builder
+
+        empresas = list_empresas_builder(
+            rut=request.query_params.get('rut') or '',
+            uni=request.query_params.get('uni') or '',
+            dep=request.query_params.get('dep') or '',
+            cc=request.query_params.get('cc') or '',
+        )
+        return ApiResponseSuccess(empresas).response()
+
+
 class SipoObraDetailView(APIView):
     permission_classes = [IsSipoAuthenticated]
 

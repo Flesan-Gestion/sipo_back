@@ -184,7 +184,7 @@ class SipoFichaCreateTests(TestCase):
         payload = _response_payload(response)
         self.assertEqual(payload['rut'], '9.678.773-7')
         self.assertEqual(payload['nombres'], 'MARTIN ALONSO')
-        self.assertEqual(payload['estado'], SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO)
+        self.assertEqual(payload['estado'], SipoFichaIngreso.ESTADO_PENDIENTE_RRHH)
         self.assertTrue(SipoFichaIngreso.objects.filter(pk=payload['id']).exists())
 
     @patch(
@@ -225,25 +225,34 @@ class SipoFichaAprobacionFlujoTests(TestCase):
         self.jefe = _jefe_user()
         self.ficha = _seed_ficha()
 
-    def test_flujo_rrhh_luego_jefe_hasta_aprobada(self):
+    def test_rrhh_aprueba_final(self):
         self.ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_RRHH
         self.ficha.save(update_fields=['estado'])
         with patch('sipo.services.fichas.apply_ficha_scope', side_effect=lambda qs, _u: qs):
             ficha = aprobar_ficha(ficha_id=self.ficha.id, user=self.rrhh)
-        self.assertEqual(ficha.estado, SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO)
+        self.assertEqual(ficha.estado, SipoFichaIngreso.ESTADO_APROBADA)
         self.assertEqual(ficha.aprobado_rrhh_por, 'rrhh@flesan.cl')
+        self.assertIsNone(ficha.aprobado_jefe_por)
 
+    def test_jefe_aprueba_ficha_antigua_pendiente_jefe(self):
         with patch('sipo.services.fichas.apply_ficha_scope', side_effect=lambda qs, _u: qs):
             ficha = aprobar_ficha(ficha_id=self.ficha.id, user=self.jefe)
         self.assertEqual(ficha.estado, SipoFichaIngreso.ESTADO_APROBADA)
         self.assertEqual(ficha.aprobado_jefe_por, 'jefe@flesan.cl')
+
+    def test_jefe_no_aprueba_pendiente_rrhh(self):
+        self.ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_RRHH
+        self.ficha.save(update_fields=['estado'])
+        with patch('sipo.services.fichas.apply_ficha_scope', side_effect=lambda qs, _u: qs):
+            with self.assertRaises(PermissionDenied):
+                aprobar_ficha(ficha_id=self.ficha.id, user=self.jefe)
 
     def test_admin_aprueba_nivel_rrhh_directo(self):
         self.ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_RRHH
         self.ficha.save(update_fields=['estado'])
         with patch('sipo.services.fichas.get_scope_for_user', return_value={'is_admin': True}):
             ficha = aprobar_ficha(ficha_id=self.ficha.id, user=self.admin)
-        self.assertEqual(ficha.estado, SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO)
+        self.assertEqual(ficha.estado, SipoFichaIngreso.ESTADO_APROBADA)
 
     def test_sin_paso_admin_obra(self):
         with patch('sipo.services.fichas.get_scope_for_user', return_value={'is_admin': True}):
@@ -278,7 +287,7 @@ class SipoFichaAprobacionFlujoTests(TestCase):
         self.ficha.save()
         with patch('sipo.services.fichas.get_scope_for_user', return_value={'is_admin': True}):
             ficha = retroceder_ficha(ficha_id=self.ficha.id, user=self.admin)
-        self.assertEqual(ficha.estado, SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO)
+        self.assertEqual(ficha.estado, SipoFichaIngreso.ESTADO_PENDIENTE_RRHH)
         self.assertIsNone(ficha.aprobado_jefe_por)
         self.assertIsNone(ficha.aprobado_rrhh_por)
 
@@ -292,7 +301,7 @@ class SipoFichaAprobacionFlujoTests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(
             _response_payload(response)['estado'],
-            SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO,
+            SipoFichaIngreso.ESTADO_PENDIENTE_RRHH,
         )
 
     def test_eliminar_ficha(self):

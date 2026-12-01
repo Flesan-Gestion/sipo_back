@@ -5,7 +5,7 @@
 | Base | Variable `.env` | Qué lleva V2 nuevo |
 |------|-----------------|--------------------|
 | **MySQL** (legado Obra) | `DB_MYSQL_*` | `cf_rrhh_sip_perfil_empresa`, `cf_rrhh_sip_perfil_cc`, roles 4 y 5 |
-| **PostgreSQL** (app) | `DB_*_APP` | `sipo_ficha_ingreso`, `sipo_solicitud_historial`, `sipo_candidato_acceso`, `sipo_ficha_acceso` + tablas Django |
+| **PostgreSQL** (app) | `DB_*_APP` | `sipo_ficha_ingreso`, `sipo_solicitud_historial`, `sipo_candidato_acceso`, `sipo_ficha_acceso`, `sipo_rango_sueldo_cargo` + tablas Django |
 
 Las tablas legado (`cf_rrhh_sip_obra`, candidatos, etc.) **ya existen** en MySQL prod; no se recrean.
 

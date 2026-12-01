@@ -109,6 +109,8 @@ class SipoObraDetailSerializer(serializers.ModelSerializer):
     candidatos_count = serializers.SerializerMethodField()
     candidatos_seleccionados_count = serializers.SerializerMethodField()
     historial = serializers.SerializerMethodField()
+    builder_empresa_id = serializers.SerializerMethodField()
+    builder_empresa_nombre = serializers.SerializerMethodField()
 
     class Meta:
         model = SipoObra
@@ -141,6 +143,8 @@ class SipoObraDetailSerializer(serializers.ModelSerializer):
             'candidatos_count',
             'candidatos_seleccionados_count',
             'historial',
+            'builder_empresa_id',
+            'builder_empresa_nombre',
         )
 
     def get_estado_label(self, obj):
@@ -194,6 +198,19 @@ class SipoObraDetailSerializer(serializers.ModelSerializer):
         rows = list_historial_solicitud(obj.cf_rrhh_sip_id)
         return SipoSolicitudHistorialSerializer(rows, many=True).data
 
+    def _builder_empresa(self, obj):
+        from .models_builder_empresa import SipoObraBuilderEmpresa
+
+        return SipoObraBuilderEmpresa.objects.filter(sip_id=obj.cf_rrhh_sip_id).first()
+
+    def get_builder_empresa_id(self, obj):
+        row = self._builder_empresa(obj)
+        return row.empresa_id if row else None
+
+    def get_builder_empresa_nombre(self, obj):
+        row = self._builder_empresa(obj)
+        return row.empresa_nombre if row else None
+
 
 class SipoObraWriteSerializer(serializers.Serializer):
     cf_rrhh_sip_rut = serializers.CharField(max_length=15)
@@ -208,6 +225,7 @@ class SipoObraWriteSerializer(serializers.Serializer):
     cf_rrhh_sip_as = serializers.EmailField()
     cf_rrhh_sip_ubicacion = serializers.CharField(max_length=100)
     external_code_pais = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    builder_empresa_id = serializers.CharField(max_length=64, required=False, allow_blank=True)
 
     def validate(self, attrs):
         from .services.pais_segregation import (
@@ -237,6 +255,7 @@ class SipoObraPatchSerializer(serializers.Serializer):
     cf_rrhh_sip_as = serializers.EmailField(required=False)
     cf_rrhh_sip_ubicacion = serializers.CharField(max_length=100, required=False)
     external_code_pais = serializers.CharField(max_length=50, required=False, allow_blank=True)
+    builder_empresa_id = serializers.CharField(max_length=64, required=False, allow_blank=True)
 
     def validate(self, attrs):
         from .services.pais_segregation import validate_razon_social_centro_costo

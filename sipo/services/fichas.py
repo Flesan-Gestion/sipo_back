@@ -1,4 +1,4 @@
-"""Servicios CRUD + aprobación Ficha de Ingreso Personal (flujo 2 niveles)."""
+"""Servicios CRUD + aprobación Ficha de Ingreso Personal (Jefe de Terreno → Colaborador → RRHH)."""
 
 from __future__ import annotations
 
@@ -17,16 +17,25 @@ from sipo.constants import (
     SIPO_ROL_SUPERVISOR,
 )
 from sipo.models_ficha import SipoFichaIngreso
+from sipo.services.candidato_validaciones import parse_sueldo
 from sipo.services.ficha_labels import resolve_ficha_catalog_fields
+from sipo.services.rangos_sueldo import normalizar_cargo, validar_sueldo_rango_cargo
 from sipo.services.usuario_scope import get_scope_for_user
 
 ESTADO_FLOW = {
     SipoFichaIngreso.ESTADO_BORRADOR_SUPERVISOR: SipoFichaIngreso.ESTADO_PENDIENTE_DATOS_COLABORADOR,
-    SipoFichaIngreso.ESTADO_PENDIENTE_RRHH: SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO,
-    SipoFichaIngreso.ESTADO_PENDIENTE_ADMIN: SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO,
+    SipoFichaIngreso.ESTADO_PENDIENTE_RRHH: SipoFichaIngreso.ESTADO_APROBADA,
+    SipoFichaIngreso.ESTADO_PENDIENTE_ADMIN: SipoFichaIngreso.ESTADO_APROBADA,
     SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO: SipoFichaIngreso.ESTADO_APROBADA,
     'PENDIENTE_JEFE': SipoFichaIngreso.ESTADO_APROBADA,
 }
+
+ESTADOS_EDITABLES_CREADOR = frozenset(
+    {
+        SipoFichaIngreso.ESTADO_BORRADOR_SUPERVISOR,
+        SipoFichaIngreso.ESTADO_PENDIENTE_DATOS_COLABORADOR,
+    }
+)
 
 ESTADOS_EDITABLES = frozenset(
     {
@@ -61,7 +70,7 @@ def normalize_ficha_estado(estado: str | None) -> str:
 def accion_aprobar_label(estado: str | None) -> str:
     est = normalize_ficha_estado(estado)
     if est == SipoFichaIngreso.ESTADO_PENDIENTE_RRHH:
-        return 'Enviar a Jefe de Terreno'
+        return 'Aprobar (RRHH)'
     if est == SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO:
         return 'Aprobar (Jefe de Terreno)'
     return 'Aprobar'
@@ -97,6 +106,10 @@ def _is_jefe_terreno(user) -> bool:
     return _rol_id(user) == SIPO_ROL_JEFE_TERRENO
 
 
+def _is_creador_terreno(user) -> bool:
+    return _is_jefe_terreno(user) or _is_supervisor(user)
+
+
 def _parse_date(value):
     if value in (None, ''):
         return None
@@ -122,7 +135,7 @@ def apply_ficha_scope(queryset, user):
     """
     Admin: todas.
     Supervisor: fichas que creó o cuyo RS/CC está en su alcance asignado.
-    Jefe de Terreno: solo fichas donde su correo es correo_admin_obra (Jefe de Terreno).
+    Jefe de Terreno: fichas que creó o donde su correo es correo_admin_obra (Jefe de Terreno).
     Resto: fichas donde el correo es jefe directo, admin obra o creador;
     RRHH además ve su alcance territorial.
     """
@@ -133,7 +146,9 @@ def apply_ficha_scope(queryset, user):
         email = _actor_email(user)
         if not email:
             return queryset.none()
-        return queryset.filter(correo_admin_obra__iexact=email)
+        return queryset.filter(
+            Q(correo_admin_obra__iexact=email) | Q(creado_por__iexact=email)
+        )
 
     if _is_supervisor(user):
         email = _actor_email(user)
@@ -225,16 +240,10 @@ def ficha_es_editable(ficha: SipoFichaIngreso) -> bool:
     )
 
 def user_can_editar_ficha(ficha: SipoFichaIngreso, user) -> bool:
-    if user is not None and _is_jefe_terreno(user):
-        return False
     if not ficha_es_editable(ficha):
         return False
-    if user is not None and _is_supervisor(user):
-        estado = normalize_ficha_estado(ficha.estado)
-        if estado not in (
-            SipoFichaIngreso.ESTADO_BORRADOR_SUPERVISOR,
-            SipoFichaIngreso.ESTADO_PENDIENTE_DATOS_COLABORADOR,
-        ):
+    if user is not None and _is_creador_terreno(user):
+        if normalize_ficha_estado(ficha.estado) not in ESTADOS_EDITABLES_CREADOR:
             return False
         email = _actor_email(user)
         return bool(email) and email == (ficha.creado_por or '').strip().lower()
@@ -311,11 +320,22 @@ def aprobar_ficha(*, ficha_id: int, user) -> SipoFichaIngreso:
     ficha.rechazo_por = None
     ficha.rechazo_at = None
     ficha.save()
-    if next_estado == SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO:
-        from sipo.services.notifications import send_email_pendiente_jefe_terreno
+    if next_estado == SipoFichaIngreso.ESTADO_APROBADA:
+        # La inducción de seguridad parte al aprobar la ficha (ya tiene su centro de costo): a la persona le llega por correo el
+        # enlace, su única entrada. Si IRL o el correo fallan, la ficha queda aprobada igual y RRHH ve el motivo en la respuesta
+        # (`induccion_irl`); se reintenta con «Reenviar correo» en el detalle.
+        from .irl import enviar_induccion_por_correo, irl_configurado
 
-        send_email_pendiente_jefe_terreno(ficha.id)
+        if irl_configurado():
+            ficha.induccion_irl = enviar_induccion_por_correo(ficha)
     return ficha
+
+
+def user_can_reenviar_induccion(ficha: SipoFichaIngreso, user) -> bool:
+    """RRHH o un administrador reenvía el correo de la inducción, con la ficha ya aprobada (la inducción parte al aprobarla)."""
+    if normalize_ficha_estado(ficha.estado) != SipoFichaIngreso.ESTADO_APROBADA:
+        return False
+    return _is_admin(user) or _is_rrhh(user)
 
 
 def rechazar_ficha(*, ficha_id: int, user, comentario: str | None = None) -> SipoFichaIngreso:
@@ -334,11 +354,16 @@ def rechazar_ficha(*, ficha_id: int, user, comentario: str | None = None) -> Sip
     ficha.rechazo_por = email
     ficha.rechazo_at = now
     ficha.save()
+    # La inducción de seguridad que la persona hubiera empezado en el teléfono se anula en IRL (si no responde, queda
+    # registrado y se anula a mano allá).
+    from .irl import anular_induccion
+
+    anular_induccion(ficha.id, comentario_clean, email)
     return ficha
 
 
 def retroceder_ficha(*, ficha_id: int, user) -> SipoFichaIngreso:
-    """Devuelve una ficha APROBADA a Pendiente Jefe de Terreno para reaprobar."""
+    """Devuelve una ficha APROBADA a Pendiente RRHH para reaprobar."""
     ficha = get_ficha_for_user(ficha_id, user)
     if not user_can_retroceder_ficha(ficha, user):
         raise PermissionDenied(
@@ -351,7 +376,7 @@ def retroceder_ficha(*, ficha_id: int, user) -> SipoFichaIngreso:
             {'estado': ['Solo se puede retroceder una ficha completamente aprobada.']}
         )
 
-    ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO
+    ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_RRHH
     ficha.aprobado_jefe_por = None
     ficha.aprobado_jefe_at = None
     ficha.aprobado_admin_por = None
@@ -362,9 +387,6 @@ def retroceder_ficha(*, ficha_id: int, user) -> SipoFichaIngreso:
     ficha.rechazo_por = None
     ficha.rechazo_at = None
     ficha.save()
-    from sipo.services.notifications import send_email_pendiente_jefe_terreno
-
-    send_email_pendiente_jefe_terreno(ficha.id)
     return ficha
 
 
@@ -410,18 +432,26 @@ _CAMPOS_PERSONALES = {
     'estado_civil', 'telefono', 'domicilio', 'numero_direccion',
     'region', 'ciudad', 'comuna', 'email_personal', 'metodo_pago',
     'banco', 'numero_cuenta',
+    'emergencia_nombre', 'emergencia_parentesco', 'emergencia_telefono',
+    'talla_overol', 'numero_calzado',
 }
 
 _CAMPOS_RRHH = {
-    'razon_social_id', 'obra', 'centro_costo_id', 'centro_costo_nombre',
-    'correo_jefe_directo', 'correo_admin_obra', 'jefe_user_id', 'jefe_nombre',
+    'razon_social_id', 'razon_social_nombre', 'obra', 'centro_costo_id', 'centro_costo_nombre',
+    'correo_jefe_directo', 'correo_admin_obra', 'jefe_user_id', 'jefe_nombre', 'jefe_correo',
     'cuenta_gasto',
 }
 
 
+def _assert_sueldo_en_rango(*, cargo, sueldo) -> None:
+    mensaje = validar_sueldo_rango_cargo(cargo=cargo, sueldo=sueldo)
+    if mensaje:
+        raise APIException(mensaje, status.HTTP_400_BAD_REQUEST)
+
+
 def create_ficha(*, data: dict, files: dict, user) -> SipoFichaIngreso:
-    if _is_jefe_terreno(user):
-        raise PermissionDenied('El Jefe de Terreno no puede crear fichas de ingreso.')
+    if _is_supervisor(user):
+        raise PermissionDenied('Las fichas de ingreso ahora las crea el Jefe de Terreno.')
     if _rol_id(user) == SIPO_ROL_OBRA:
         raise PermissionDenied('No tiene permiso para crear fichas de ingreso.')
 
@@ -431,8 +461,13 @@ def create_ficha(*, data: dict, files: dict, user) -> SipoFichaIngreso:
 
     from sipo.serializers_ficha import FICHA_REQUIRED_TEXT_FIELDS
 
-    if _is_supervisor(user) and not _es_solo_supervisor(data):
-        raise PermissionDenied('El supervisor solo puede registrar la parte inicial de la ficha.')
+    es_jefe_terreno = _is_jefe_terreno(user)
+    if es_jefe_terreno and not _es_solo_supervisor(data):
+        raise PermissionDenied('El Jefe de Terreno solo puede registrar la parte inicial de la ficha.')
+    if es_jefe_terreno:
+        from sipo.services.jefe_terreno import campos_ficha_jefe_terreno
+
+        data = {**data, **campos_ficha_jefe_terreno(email)}
 
     solo = _es_solo_rrhh(data)
     solo_supervisor = _es_solo_supervisor(data)
@@ -463,7 +498,9 @@ def create_ficha(*, data: dict, files: dict, user) -> SipoFichaIngreso:
     if errors:
         raise ValidationError(errors)
 
-    _assert_scope_for_data(user, data)
+    _assert_sueldo_en_rango(cargo=data.get('cargo'), sueldo=data.get('sueldo_liquido'))
+    if not es_jefe_terreno:
+        _assert_scope_for_data(user, data)
     _assert_rs_cc_pais_ficha(data, is_create=True)
     labels = resolve_ficha_catalog_fields(data)
 
@@ -471,7 +508,7 @@ def create_ficha(*, data: dict, files: dict, user) -> SipoFichaIngreso:
         estado=(
             SipoFichaIngreso.ESTADO_BORRADOR_SUPERVISOR
             if solo_supervisor
-            else SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO
+            else SipoFichaIngreso.ESTADO_PENDIENTE_RRHH
         ),
         creado_por=email,
         creado_por_id=getattr(user, 'id', None) or getattr(user, 'pk', None),
@@ -488,17 +525,10 @@ def create_ficha(*, data: dict, files: dict, user) -> SipoFichaIngreso:
         send_email_invitacion_colaborador(ficha.id)
         ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_DATOS_COLABORADOR
         ficha.save(update_fields=['estado'])
-    elif normalize_ficha_estado(ficha.estado) == SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO:
-        from sipo.services.notifications import send_email_pendiente_jefe_terreno
-
-        send_email_pendiente_jefe_terreno(ficha.id)
     return ficha
 
 
 def update_ficha(*, ficha_id: int, data: dict, files: dict, user) -> SipoFichaIngreso:
-    if _is_jefe_terreno(user):
-        raise PermissionDenied('El Jefe de Terreno no puede modificar fichas de ingreso.')
-
     ficha = get_ficha_for_user(ficha_id, user)
     if not ficha_es_editable(ficha):
         raise APIException(
@@ -506,12 +536,8 @@ def update_ficha(*, ficha_id: int, data: dict, files: dict, user) -> SipoFichaIn
             status.HTTP_400_BAD_REQUEST,
         )
 
-    if _is_supervisor(user):
-        estado = normalize_ficha_estado(ficha.estado)
-        if estado not in (
-            SipoFichaIngreso.ESTADO_BORRADOR_SUPERVISOR,
-            SipoFichaIngreso.ESTADO_PENDIENTE_DATOS_COLABORADOR,
-        ):
+    if _is_creador_terreno(user):
+        if normalize_ficha_estado(ficha.estado) not in ESTADOS_EDITABLES_CREADOR:
             raise PermissionDenied('No puede modificar la ficha en este estado.')
         email = _actor_email(user)
         if not email or email != (ficha.creado_por or '').strip().lower():
@@ -519,7 +545,7 @@ def update_ficha(*, ficha_id: int, data: dict, files: dict, user) -> SipoFichaIn
         data = dict(data)
         data['solo_supervisor'] = '1'
         files = {}
-        for key in _CAMPOS_PERSONALES | _CAMPOS_RRHH:
+        for key in _CAMPOS_PERSONALES | _CAMPOS_RRHH | {'external_code_pais'}:
             data.pop(key, None)
 
     was_rechazada = normalize_ficha_estado(ficha.estado) == SipoFichaIngreso.ESTADO_RECHAZADA
@@ -538,27 +564,33 @@ def update_ficha(*, ficha_id: int, data: dict, files: dict, user) -> SipoFichaIn
         if errors:
             raise ValidationError(errors)
 
+    if 'cargo' in data or 'sueldo_liquido' in data:
+        cargo_nuevo = data.get('cargo', ficha.cargo)
+        sueldo_nuevo = data.get('sueldo_liquido', ficha.sueldo_liquido)
+        if (
+            normalizar_cargo(cargo_nuevo) != normalizar_cargo(ficha.cargo)
+            or parse_sueldo(sueldo_nuevo) != (ficha.sueldo_liquido or 0)
+        ):
+            _assert_sueldo_en_rango(cargo=cargo_nuevo, sueldo=sueldo_nuevo)
+
     merged = {
         'razon_social_id': ficha.razon_social_id,
         'centro_costo_id': ficha.centro_costo_id,
         **{k: v for k, v in data.items()},
     }
-    _assert_scope_for_data(user, merged)
+    if not _is_jefe_terreno(user):
+        _assert_scope_for_data(user, merged)
     if any(k in data for k in ('razon_social_id', 'centro_costo_id', 'external_code_pais')):
         _assert_rs_cc_pais_ficha(merged)
     labels = resolve_ficha_catalog_fields(data if data else {})
     _assign_ficha_fields(ficha, data, labels, partial=True)
     _assign_ficha_files(ficha, files)
     if was_rechazada:
-        ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO
+        ficha.estado = SipoFichaIngreso.ESTADO_PENDIENTE_RRHH
         ficha.rechazo_comentario = None
         ficha.rechazo_por = None
         ficha.rechazo_at = None
     ficha.save()
-    if was_rechazada:
-        from sipo.services.notifications import send_email_pendiente_jefe_terreno
-
-        send_email_pendiente_jefe_terreno(ficha.id)
     return ficha
 
 
@@ -693,6 +725,13 @@ def _assign_ficha_fields(
         ).strip() or None
     if has('numero_cuenta'):
         ficha.numero_cuenta = (data.get('numero_cuenta') or '').strip() or None
+    from rest_framework.exceptions import ValidationError
+
+    from .ficha_induccion import asignar_campos_induccion
+
+    errores_induccion = asignar_campos_induccion(ficha, data, parcial=partial)
+    if errores_induccion:
+        raise ValidationError(errores_induccion)
     if has('sueldo_liquido'):
         ficha.sueldo_liquido = (
             int(data['sueldo_liquido'])

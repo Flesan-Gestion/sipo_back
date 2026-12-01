@@ -19,6 +19,7 @@ from reportlab.platypus import (
 )
 
 from sipo.models_ficha import SipoFichaIngreso
+from sipo.services.ficha_induccion import contacto_emergencia
 from sipo.services.ficha_labels import resolve_catalog_label
 
 
@@ -260,6 +261,14 @@ def build_ficha_pdf(ficha: SipoFichaIngreso) -> bytes:
             [
                 _cell('País Nacimiento', ficha.pais_nacimiento, styles),
                 _cell('Región Nacimiento', ficha.region_nacimiento, styles),
+            ],
+            [
+                _cell('Contacto de emergencia', contacto_emergencia(ficha), styles),
+                _cell('Teléfono de emergencia', ficha.emergencia_telefono, styles),
+            ],
+            [
+                _cell('Talla de overol', ficha.talla_overol, styles),
+                _cell('N° de calzado', ficha.numero_calzado, styles),
             ],
         ],
     )

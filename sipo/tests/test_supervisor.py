@@ -1,4 +1,4 @@
-"""Rol Supervisor: fichas sí, solicitudes no."""
+"""Rol Supervisor: ya no crea fichas (las crea el Jefe de Terreno) ni ve solicitudes."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sipo.constants import SIPO_ROL_SUPERVISOR
 from sipo.models_ficha import SipoFichaIngreso
 from sipo.permissions import IsSipoAuthenticated
 from sipo.serializers_ficha import SipoFichaIngresoWriteSerializer
-from sipo.tests.test_fichas import _full_ficha_data, _response_payload
+from sipo.tests.test_fichas import _full_ficha_data
 from sipo.views import SipoObraListView
 from sipo.views_ficha import SipoFichasListCreateView
 
@@ -57,24 +57,7 @@ class SupervisorFichasTests(TestCase):
             response = SipoFichasListCreateView.as_view()(request)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-    @patch(
-        'sipo.services.pais_segregation.lookup_pais_empresa_cc',
-        return_value='10000004',
-    )
-    @patch(
-        'sipo.services.fichas.resolve_ficha_catalog_fields',
-        return_value={
-            'afp': 'Habitat',
-            'isapre_fonasa': 'FONASA A',
-            'estado_civil': 'Soltero',
-            'banco': 'Banco Estado',
-        },
-    )
-    @patch(
-        'sipo.serializers_ficha.resolve_catalog_label',
-        side_effect=lambda _f, v: v,
-    )
-    def test_crear_ficha_con_correo_colaborador(self, _label, _labels, _pais):
+    def test_supervisor_ya_no_crea_fichas(self):
         data = {
             'solo_supervisor': '1',
             'cargo': 'Operador',
@@ -89,9 +72,8 @@ class SupervisorFichasTests(TestCase):
         force_authenticate(request, user=self.user)
         with patch('sipo.services.fichas.get_scope_for_user', return_value={'is_admin': True}):
             response = SipoFichasListCreateView.as_view()(request)
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        payload = _response_payload(response)
-        self.assertEqual(payload['correo_colaborador'], 'colaborador@flesan.cl')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(SipoFichaIngreso.objects.filter(creado_por='supervisor@flesan.cl').exists())
 
 
 class SupervisorAlcanceTests(TestCase):

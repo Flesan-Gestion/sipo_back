@@ -14,6 +14,8 @@ class SipoObraRouter:
         'siposolicitudhistorial',
         'sipocandidatoacceso',
         'sipofichaacceso',
+        'siporangosueldocargo',
+        'sipoobrabuilderempresa',
     }
 
     def db_for_read(self, model, **hints):
@@ -49,8 +51,12 @@ class SipoObraRouter:
         return None
 
     def allow_migrate(self, db, app_label, model_name=None, **hints):
+        model_name = (model_name or hints.get('model_name') or '').lower() or None
         if model_name in self.default_models:
             return db == 'default'
-        if app_label == 'sipo' or model_name in self.sip_obra_models:
+        if model_name in self.sip_obra_models:
             return False
+        if app_label == 'sipo':
+            # Sin model_name (p.ej. RunPython sin hints): solo en default.
+            return db == 'default' if model_name is None else False
         return db == 'default'

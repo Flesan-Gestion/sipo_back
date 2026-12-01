@@ -4,8 +4,12 @@ from .views_ficha import (
     SipoFichaAccesoView,
     SipoFichaAdjuntoView,
     SipoFichaAprobarView,
+    SipoFichaContextoJefeTerrenoView,
     SipoFichaDetailView,
+    SipoFichaInduccionCorreoView,
+    SipoFichaInduccionView,
     SipoFichaPdfView,
+    SipoFichaRangosSueldoView,
     SipoFichaRechazarView,
     SipoFichaReenviarInvitacionView,
     SipoFichaRetrocederView,
@@ -18,7 +22,13 @@ from .views_users import (
     SipoUsuariosListCreateView,
 )
 from .views_excel import SipoExportarExcelView, SipoFichasExportarExcelView
-from .views_cargos_horarios import SipoConfigCargosView, SipoConfigEmpresasView, SipoConfigHorariosView
+from .views_cargos_horarios import (
+    SipoConfigCargosView,
+    SipoConfigEmpresasView,
+    SipoConfigHorariosView,
+    SipoConfigRangoSueldoDetailView,
+    SipoConfigRangosSueldoView,
+)
 from .views_maestros import (
     SipoCentrosCostoView,
     SipoEmpresasPorCargoView,
@@ -27,6 +37,7 @@ from .views_maestros import (
 )
 from .views_portal import SipoCandidatoAccesoView, SipoPortalCandidatoView
 from .views import (
+    SipoBuilderEmpresasView,
     SipoCandidatoDetailView,
     SipoCandidatoDocumentoView,
     SipoCandidatoMaestrosView,
@@ -62,6 +73,16 @@ urlpatterns = [
         SipoFichasExportarExcelView.as_view(),
         name='sipo-fichas-exportar-excel',
     ),
+    path(
+        'sipo/fichas/contexto-jefe-terreno/',
+        SipoFichaContextoJefeTerrenoView.as_view(),
+        name='sipo-fichas-contexto-jefe-terreno',
+    ),
+    path(
+        'sipo/fichas/rangos-sueldo/',
+        SipoFichaRangosSueldoView.as_view(),
+        name='sipo-fichas-rangos-sueldo',
+    ),
     path('sipo/fichas/<int:ficha_id>/acceso/', SipoFichaAccesoView.as_view(), name='sipo-ficha-acceso'),
     path(
         'sipo/fichas/<int:ficha_id>/reenviar-invitacion/',
@@ -79,6 +100,16 @@ urlpatterns = [
         'sipo/fichas/<int:ficha_id>/rechazar/',
         SipoFichaRechazarView.as_view(),
         name='sipo-ficha-rechazar',
+    ),
+    path(
+        'sipo/fichas/<int:ficha_id>/induccion/',
+        SipoFichaInduccionView.as_view(),
+        name='sipo-ficha-induccion',
+    ),
+    path(
+        'sipo/fichas/<int:ficha_id>/induccion/correo/',
+        SipoFichaInduccionCorreoView.as_view(),
+        name='sipo-ficha-induccion-correo',
     ),
     path(
         'sipo/fichas/<int:ficha_id>/retroceder/',
@@ -151,11 +182,22 @@ urlpatterns = [
         SipoPortalCandidatoView.as_view(),
         name='sipo-portal-ficha',
     ),
+    path('sipo/builder-empresas/', SipoBuilderEmpresasView.as_view(), name='sipo-builder-empresas'),
     path('sipo/', SipoObraListView.as_view(), name='sipo-list'),
     path('sipo/exportar-excel/', SipoExportarExcelView.as_view(), name='sipo-exportar-excel'),
     path('sipo/config/empresas/', SipoConfigEmpresasView.as_view(), name='sipo-config-empresas'),
     path('sipo/config/cargos/', SipoConfigCargosView.as_view(), name='sipo-config-cargos'),
     path('sipo/config/horarios/', SipoConfigHorariosView.as_view(), name='sipo-config-horarios'),
+    path(
+        'sipo/config/rangos-sueldo/',
+        SipoConfigRangosSueldoView.as_view(),
+        name='sipo-config-rangos-sueldo',
+    ),
+    path(
+        'sipo/config/rangos-sueldo/<int:rango_id>/',
+        SipoConfigRangoSueldoDetailView.as_view(),
+        name='sipo-config-rango-sueldo-detail',
+    ),
     path('sipo/<int:sip_id>/cancelar/', SipoObraCancelView.as_view(), name='sipo-cancelar'),
     path(
         'sipo/<int:sip_id>/cambiar-estado/',

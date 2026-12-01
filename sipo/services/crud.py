@@ -227,6 +227,9 @@ def create_sipo_obra(*, data: dict, user) -> SipoObra:
         **payload,
     )
     obra.save(using='sip_db')
+    from .builder_sync import guardar_empresa_builder
+
+    guardar_empresa_builder(obra, data.get('builder_empresa_id'))
     return obra
 
 
@@ -255,4 +258,8 @@ def update_sipo_obra(*, sip_id: int, data: dict, user) -> SipoObra:
     obra.cf_rrhh_sip_update_user = _actor_email(user)
     obra.cf_rrhh_sip_update_date = timezone.now()
     obra.save(using='sip_db', update_fields=[*payload.keys(), 'cf_rrhh_sip_update_user', 'cf_rrhh_sip_update_date'])
+    if any(k in data for k in ('cf_rrhh_sip_rut', 'cf_rrhh_sip_uni', 'cf_rrhh_sip_dep', 'cf_rrhh_sip_cc', 'builder_empresa_id')):
+        from .builder_sync import guardar_empresa_builder
+
+        guardar_empresa_builder(obra, data.get('builder_empresa_id'))
     return obra

@@ -333,3 +333,9 @@ MEDIA_URL = "/media/"
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 
 X_FRAME_OPTIONS = 'ALLOW-FROM http://127.0.0.1:8000/'
+
+# Inducción de seguridad (plataforma IRL): al enviar su ficha, la persona sigue con su inducción en el teléfono; RRHH ve su
+# avance y su declaración de salud y marca la sección 7 desde la ficha (sipo/services/irl.py). IRL_API_TOKEN es el mismo
+# valor que SIPO_API_TOKEN en IRL. Sin estas variables la ficha funciona igual, sin la inducción.
+IRL_API_URL = (os.getenv('IRL_API_URL') or '').strip().rstrip('/')
+IRL_API_TOKEN = (os.getenv('IRL_API_TOKEN') or '').strip()

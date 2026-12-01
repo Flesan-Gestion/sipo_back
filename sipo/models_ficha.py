@@ -1,5 +1,11 @@
 from django.db import models
 
+# Datos que pide la inducción de seguridad (IRL): el contacto de emergencia va a la hoja 1 y las tallas a la entrega
+# de EPP (hoja 7, que solo pide talla de overol y número de calzado).
+TALLAS_OVEROL = ('XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL')
+CALZADO_MIN = 34
+CALZADO_MAX = 48
+
 
 class SipoFichaIngreso(models.Model):
     ESTADO_BORRADOR_SUPERVISOR = 'BORRADOR_SUPERVISOR'
@@ -12,7 +18,7 @@ class SipoFichaIngreso(models.Model):
     ESTADO_RECHAZADA = 'RECHAZADA'
 
     ESTADO_CHOICES = (
-        (ESTADO_BORRADOR_SUPERVISOR, 'Borrador supervisor'),
+        (ESTADO_BORRADOR_SUPERVISOR, 'Borrador Jefe de Terreno'),
         (ESTADO_PENDIENTE_DATOS_COLABORADOR, 'Pendiente colaborador'),
         (ESTADO_PENDIENTE_RRHH, 'Pendiente RRHH'),
         (ESTADO_PENDIENTE_JEFE_TERRENO, 'Pendiente Jefe de Terreno'),
@@ -21,7 +27,7 @@ class SipoFichaIngreso(models.Model):
     )
 
     ESTADO_LABELS = {
-        ESTADO_BORRADOR_SUPERVISOR: 'Borrador supervisor',
+        ESTADO_BORRADOR_SUPERVISOR: 'Borrador Jefe de Terreno',
         ESTADO_PENDIENTE_DATOS_COLABORADOR: 'Pendiente colaborador',
         ESTADO_PENDIENTE_JEFE_TERRENO: 'Pendiente Jefe de Terreno',
         'PENDIENTE_JEFE': 'Pendiente Jefe de Terreno',
@@ -75,6 +81,12 @@ class SipoFichaIngreso(models.Model):
     banco = models.CharField(max_length=100, blank=True, null=True)
     metodo_pago = models.CharField(max_length=50, blank=True, null=True)
     numero_cuenta = models.CharField(max_length=50, blank=True, null=True)
+    # Para la inducción de seguridad (IRL)
+    emergencia_nombre = models.CharField(max_length=150, blank=True, null=True)
+    emergencia_parentesco = models.CharField(max_length=50, blank=True, null=True)
+    emergencia_telefono = models.CharField(max_length=30, blank=True, null=True)
+    talla_overol = models.CharField(max_length=10, blank=True, null=True)
+    numero_calzado = models.PositiveSmallIntegerField(blank=True, null=True)
 
     # Sección 3 — Contratación
     sueldo_liquido = models.PositiveIntegerField(blank=True, null=True)

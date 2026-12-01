@@ -24,3 +24,9 @@ class SipoConfigHorarioAssignSerializer(serializers.Serializer):
 class SipoConfigHorarioDeleteSerializer(serializers.Serializer):
     empresa_id = serializers.CharField(max_length=60)
     external_code = serializers.CharField(max_length=50)
+
+
+class SipoConfigRangoSueldoSerializer(serializers.Serializer):
+    id = serializers.IntegerField(required=False)
+    cargo = serializers.CharField(max_length=255)
+    sueldo = serializers.IntegerField(min_value=1, max_value=99_999_999)
