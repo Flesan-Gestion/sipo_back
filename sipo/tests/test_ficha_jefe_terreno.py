@@ -23,7 +23,11 @@ from sipo.services.jefe_terreno import get_contexto_jefe_terreno
 from sipo.services.rangos_sueldo import validar_sueldo_rango_cargo
 from sipo.tests.test_fichas import _admin_user, _jefe_user, _response_payload, _rrhh_user
 from sipo.views_cargos_horarios import SipoConfigRangoSueldoDetailView, SipoConfigRangosSueldoView
-from sipo.views_ficha import SipoFichaRangosSueldoView, SipoFichasListCreateView
+from sipo.views_ficha import (
+    SipoFichaContextoJefeTerrenoView,
+    SipoFichaRangosSueldoView,
+    SipoFichasListCreateView,
+)
 
 JEFE_EMAIL = 'jefe@flesan.cl'
 
@@ -93,6 +97,31 @@ class ContextoJefeTerrenoTests(TestCase):
         self.assertFalse(ctx['cc_valido'])
         self.assertEqual(ctx['centro_costo_id'], '')
         self.assertEqual(ctx['jefe_user_id'], '200100')
+
+
+@patch(
+    'sipo.services.maestros.get_cargos_by_empresa',
+    return_value=[{'external_code': '50001', 'nombre': 'ALBAÑIL', 'area_personal': ''}],
+)
+class ContextoJefeTerrenoViewTests(TestCase):
+    def _get(self):
+        request = APIRequestFactory().get('/api/sipo/fichas/contexto-jefe-terreno/')
+        force_authenticate(request, user=_jefe_user(JEFE_EMAIL))
+        return _response_payload(SipoFichaContextoJefeTerrenoView.as_view()(request))
+
+    def test_trae_cargos_de_su_razon_social(self, cargos):
+        p_colab, p_maestro = _sap()
+        with p_colab, p_maestro:
+            ctx = self._get()
+        cargos.assert_called_once_with('FAI5')
+        self.assertEqual(ctx['cargos'][0]['nombre'], 'ALBAÑIL')
+
+    def test_sin_contrato_sap_no_trae_cargos(self, cargos):
+        p_colab, p_maestro = _sap(colaborador=None)
+        with p_colab, p_maestro:
+            ctx = self._get()
+        cargos.assert_not_called()
+        self.assertEqual(ctx['cargos'], [])
 
 
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp(), SIP_EMAIL_ENABLED=False)

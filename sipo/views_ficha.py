@@ -297,10 +297,15 @@ class SipoFichaContextoJefeTerrenoView(APIView):
     permission_classes = [IsSipoAuthenticated]
 
     def get(self, request):
+        """Los cargos van aquí y no por maestros: maestros los recorta al alcance del perfil, y la razón social del Jefe de
+        Terreno sale de su contrato SAP, no de ese alcance."""
         from .services.jefe_terreno import get_contexto_jefe_terreno
+        from .services.maestros import get_cargos_by_empresa
 
         email = getattr(request.user, 'email', None) or getattr(request.user, 'username', None)
-        return ApiResponseSuccess(get_contexto_jefe_terreno(email)).response()
+        ctx = get_contexto_jefe_terreno(email)
+        ctx['cargos'] = get_cargos_by_empresa(ctx['razon_social_id']) if ctx['cc_valido'] else []
+        return ApiResponseSuccess(ctx).response()
 
 
 class SipoFichaRangosSueldoView(APIView):
