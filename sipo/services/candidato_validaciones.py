@@ -368,6 +368,20 @@ def _load_bono_pie_cfm(*, cargo: str, ubicacion: str) -> tuple[float, float]:
     return float(row[0] or 0), float(row[1] or 0)
 
 
+def parse_indicador_monto(value) -> float:
+    raw = str(value or '').strip()
+    if not raw:
+        return 0.0
+    if ',' in raw:
+        return float(raw.replace('.', '').replace(',', '.'))
+    if raw.count('.') > 1:
+        return float(raw.replace('.', ''))
+    left, dot, right = raw.partition('.')
+    if dot and len(right) == 3 and 1 <= len(left) <= 2 and left.isdigit() and right.isdigit():
+        return float(left + right)
+    return float(raw)
+
+
 def _load_uf_utm() -> tuple[float, float]:
     from django.db import connections
     from django.db.utils import OperationalError, ProgrammingError
@@ -378,24 +392,25 @@ def _load_uf_utm() -> tuple[float, float]:
                 """
                 WITH jb AS (
                     SELECT MAX(fecha) AS fecha
-                    FROM api_uf_utm
+                    FROM flesan_procesos.api_uf_utm
                     WHERE TO_CHAR(fecha, 'YYYY-MM') = TO_CHAR(CURRENT_DATE, 'YYYY-MM')
                 )
-                SELECT
-                    REPLACE(REPLACE(valor_uf, '.', ''), ',', '.')::DOUBLE PRECISION,
-                    REPLACE(valor_utm, '.', '')::INTEGER
-                FROM api_uf_utm
-                JOIN jb ON api_uf_utm.fecha = jb.fecha
-                ORDER BY api_uf_utm.fecha DESC
+                SELECT valor_uf, valor_utm
+                FROM flesan_procesos.api_uf_utm
+                JOIN jb ON flesan_procesos.api_uf_utm.fecha = jb.fecha
+                ORDER BY flesan_procesos.api_uf_utm.fecha DESC
                 LIMIT 1
                 """
             )
             row = cursor.fetchone()
-    except (OperationalError, ProgrammingError, KeyError):
+    except (OperationalError, ProgrammingError, KeyError, ValueError):
         return 0.0, 0.0
     if not row:
         return 0.0, 0.0
-    return float(row[0] or 0), float(row[1] or 0)
+    try:
+        return parse_indicador_monto(row[0]), parse_indicador_monto(row[1])
+    except ValueError:
+        return 0.0, 0.0
 
 
 def calcular_bono_mineria_cfm(

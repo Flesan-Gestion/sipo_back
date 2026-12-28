@@ -2,6 +2,7 @@
 
 from django.test import SimpleTestCase
 
+from sipo.services.candidato_validaciones import parse_indicador_monto
 from sipo.services.kiptor import KiptorService
 
 
@@ -32,3 +33,13 @@ class KiptorParsingTests(SimpleTestCase):
     def test_sueldobase_anomalo_dispara_error(self):
         with self.assertRaises(ValueError):
             KiptorService.parse_sueldo_base_response('55.243.700', liquido=586_000)
+
+    def test_uf_punto_decimal_no_se_borra(self):
+        self.assertEqual(parse_indicador_monto('41678.5'), 41678.5)
+        self.assertEqual(parse_indicador_monto('41654.38'), 41654.38)
+        self.assertEqual(parse_indicador_monto('41542'), 41542.0)
+
+    def test_uf_formato_chileno_sigue_valido(self):
+        self.assertEqual(parse_indicador_monto('41.678,50'), 41678.5)
+        self.assertEqual(parse_indicador_monto('41.678'), 41678.0)
+        self.assertEqual(parse_indicador_monto('72.802'), 72802.0)

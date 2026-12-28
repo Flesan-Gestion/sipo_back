@@ -16,7 +16,7 @@ from django.db import connections
 
 from ..constants import SIPO_CANDIDATO_ACTIVO, SIPO_CANDIDATO_SELECCIONADO
 from ..models import SipoCandidatoObra, SipoObra
-from .candidato_validaciones import apply_sueldo_base_piso
+from .candidato_validaciones import apply_sueldo_base_piso, parse_indicador_monto
 
 logger = logging.getLogger(__name__)
 
@@ -58,8 +58,8 @@ WITH jb_base AS (
     WHERE to_char(fecha, 'YYYY-MM') = to_char(current_date, 'YYYY-MM')
 )
 SELECT
-    replace(replace(api_uf_utm.valor_uf, '.', ''), ',', '.')::double precision AS valor_uf,
-    replace(api_uf_utm.valor_utm, '.', '')::integer AS valor_utm
+    api_uf_utm.valor_uf,
+    api_uf_utm.valor_utm
 FROM flesan_procesos.api_uf_utm
 JOIN jb_base ON api_uf_utm.fecha = jb_base.fecha
 ORDER BY api_uf_utm.fecha
@@ -183,7 +183,7 @@ class KiptorService:
                 cursor.execute(UF_UTM_SQL)
                 row = cursor.fetchone()
             if row:
-                return float(row[0] or 0), int(row[1] or 0)
+                return parse_indicador_monto(row[0]), int(round(parse_indicador_monto(row[1])))
         except Exception as exc:
             logger.warning('No se pudieron obtener UF/UTM para Kiptor: %s', exc)
         return 0.0, 0
