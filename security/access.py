@@ -24,7 +24,10 @@ def _normalized_email(email: str | None) -> str:
 
 
 def _allowed_email_domains() -> set[str]:
-    raw = (os.getenv('SIPO_ALLOWED_EMAIL_DOMAINS') or 'flesan.cl').lower()
+    raw = (
+        os.getenv('SIPO_ALLOWED_EMAIL_DOMAINS')
+        or 'flesan.cl,inexchile.com,dvc.cl,atleticocolina.cl,cambiemoschile.cl'
+    ).lower()
     return {item.strip().lstrip('@') for item in raw.split(',') if item.strip()}
 
 

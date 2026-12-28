@@ -29,6 +29,8 @@ SUPERVISOR_ALLOWED_PREFIXES = (
     '/sipo/candidatos/validar-correo',
     '/api/sipo/candidatos/validar-rut',
     '/sipo/candidatos/validar-rut',
+    '/api/sipo/candidatos/verificar-rut',
+    '/sipo/candidatos/verificar-rut',
 )
 
 JEFE_TERRENO_ALLOWED_PREFIXES = SUPERVISOR_ALLOWED_PREFIXES

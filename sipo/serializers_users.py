@@ -2,7 +2,13 @@ from rest_framework import serializers
 
 from sipo.constants import SIPO_ROL_ADMIN
 
-CORPORATE_EMAIL_SUFFIXES = ('@flesan.cl', '@dls.cl', '@inexchile.com', '@dvc.cl')
+CORPORATE_EMAIL_SUFFIXES = (
+    '@flesan.cl',
+    '@inexchile.com',
+    '@dvc.cl',
+    '@atleticocolina.cl',
+    '@cambiemoschile.cl',
+)
 
 
 def validate_corporate_email(value: str) -> str:
