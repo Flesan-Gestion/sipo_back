@@ -308,6 +308,11 @@ def aprobar_ficha(*, ficha_id: int, user) -> SipoFichaIngreso:
     if not next_estado:
         raise ValidationError({'estado': ['La ficha ya está completamente aprobada.']})
 
+    if ficha.rut:
+        from .candidato_validaciones import assert_rut_no_bloqueado
+
+        assert_rut_no_bloqueado(ficha.rut)
+
     if estado == SipoFichaIngreso.ESTADO_PENDIENTE_JEFE_TERRENO:
         ficha.aprobado_jefe_por = email
         ficha.aprobado_jefe_at = now
@@ -483,6 +488,10 @@ def create_ficha(*, data: dict, files: dict, user) -> SipoFichaIngreso:
         val = data.get(key)
         if val is None or (isinstance(val, str) and str(val).strip() == ''):
             errors[key] = ['Este campo es obligatorio.']
+    if data.get('rut'):
+        from .candidato_validaciones import assert_rut_no_bloqueado
+
+        assert_rut_no_bloqueado(data.get('rut'))
     if not solo and not solo_supervisor:
         jub = data.get('jubilado')
         if jub is None or (isinstance(jub, str) and str(jub).strip() == ''):
@@ -675,6 +684,9 @@ def _assign_ficha_fields(
         ficha.apellido_materno = am.upper() if am else None
     if has('rut'):
         ficha.rut = (data.get('rut') or '').strip() or None
+        from .candidato_validaciones import assert_rut_no_bloqueado
+
+        assert_rut_no_bloqueado(ficha.rut)
     if has('tratamiento'):
         ficha.tratamiento = (data.get('tratamiento') or '').strip() or None
     if has('genero'):

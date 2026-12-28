@@ -88,23 +88,46 @@ def rut_key(value: str) -> str:
     return normalize_rut(value).replace('.', '').replace('-', '').upper()
 
 
+MSG_LISTA_NEGRA = (
+    'El postulante se encuentra en la lista negra de contratación. Contactar a oficina central.'
+)
+
+
+def normalize_rut_lista_negra(rut: str | None) -> str:
+    if rut is None:
+        return ''
+    return str(rut).replace('.', '').replace('-', '').replace(' ', '').upper().strip()
+
+
 def is_rut_bloqueado(rut: str) -> bool:
     from django.db import connections
     from django.db.utils import OperationalError, ProgrammingError
 
-    target = rut_key(rut)
+    target = normalize_rut_lista_negra(rut)
     if not target:
         return False
+    norm = "UPPER(REPLACE(REPLACE(REPLACE(TRIM(rut), '.', ''), '-', ''), ' ', ''))"
     try:
         with connections['sip_db'].cursor() as cursor:
             cursor.execute(
-                'SELECT rut FROM cf_rrhh_sip_obra_bloquedos '
-                'WHERE COALESCE(TRIM(rut), \'\') <> \'\''
+                f"""
+                SELECT 1
+                FROM cf_rrhh_sip_obra_bloquedos
+                WHERE rut IS NOT NULL
+                  AND TRIM(rut) <> ''
+                  AND {norm} = %s
+                LIMIT 1
+                """,
+                [target],
             )
-            rows = cursor.fetchall()
+            return cursor.fetchone() is not None
     except (OperationalError, ProgrammingError, KeyError):
         return False
-    return any(rut_key(str(raw or '')) == target for (raw,) in rows)
+
+
+def assert_rut_no_bloqueado(rut: str | None) -> None:
+    if rut and is_rut_bloqueado(str(rut)):
+        raise ValidationError({'rut': [MSG_LISTA_NEGRA]})
 
 
 def requires_valor_plan(salud_code: str | None) -> bool:
@@ -610,9 +633,7 @@ def validate_candidato_negocio(
     else:
         data['cf_rrhh_sip_obra_candidato_rut'] = format_rut_display(str(rut_raw))
         if is_rut_bloqueado(str(rut_raw)):
-            errors['cf_rrhh_sip_obra_candidato_rut'] = (
-                'RUT bloqueado; contactar a oficina central.'
-            )
+            errors['cf_rrhh_sip_obra_candidato_rut'] = MSG_LISTA_NEGRA
         else:
             from .rut_validation import validar_rut_activo
 

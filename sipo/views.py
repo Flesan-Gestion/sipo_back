@@ -258,6 +258,20 @@ class SipoValidarCorreoView(APIView):
         return ApiResponseSuccess({'valido': valido}).response()
 
 
+class SipoVerificarRutView(APIView):
+    permission_classes = [IsSipoAuthenticated]
+
+    def get(self, request):
+        from rest_framework.exceptions import ValidationError
+
+        from .services.candidato_validaciones import is_rut_bloqueado
+
+        rut = (request.query_params.get('rut') or '').strip()
+        if not rut:
+            raise ValidationError({'rut': 'Debe indicar el RUT.'})
+        return ApiResponseSuccess({'valido': not is_rut_bloqueado(rut)}).response()
+
+
 class SipoValidarRutView(APIView):
     permission_classes = [IsSipoAuthenticated]
 

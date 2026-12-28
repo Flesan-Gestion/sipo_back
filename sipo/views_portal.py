@@ -6,7 +6,7 @@ from utils.responses import ApiResponseSuccess
 
 from .permissions import IsSipoAuthenticated
 from .services.candidato_portal import emitir_acceso
-from .services.ficha_portal import guardar_ficha_publica, resumen_ficha
+from .services.ficha_portal import guardar_ficha_publica, resumen_ficha, verificar_rut_portal
 
 
 class SipoCandidatoAccesoView(APIView):
@@ -38,3 +38,16 @@ class SipoPortalCandidatoView(APIView):
         data = {k: request.data.get(k) for k in request.data}
         result = guardar_ficha_publica(token=str(token), data=data, files=request.FILES)
         return ApiResponseSuccess(result).response()
+
+
+class SipoPortalVerificarRutView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request, token):
+        from rest_framework.exceptions import ValidationError
+
+        rut = (request.query_params.get('rut') or '').strip()
+        if not rut:
+            raise ValidationError({'rut': 'Debe indicar el RUT.'})
+        return ApiResponseSuccess(verificar_rut_portal(str(token), rut)).response()

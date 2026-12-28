@@ -134,6 +134,13 @@ def resumen_ficha(token: str) -> dict:
     }
 
 
+def verificar_rut_portal(token: str, rut: str) -> dict:
+    _acceso(token)
+    from .candidato_validaciones import is_rut_bloqueado
+
+    return {'valido': not is_rut_bloqueado(rut)}
+
+
 def guardar_ficha_publica(*, token: str, data: dict, files) -> dict:
     acceso = _acceso(token)
     ficha = _ficha(acceso.ficha_id)
@@ -178,10 +185,13 @@ def guardar_ficha_publica(*, token: str, data: dict, files) -> dict:
         for campo in OBLIGATORIOS_INDUCCION:
             if getattr(ficha, campo, None) in (None, ''):
                 faltan[campo] = ['Este campo es obligatorio.']
+        from .candidato_validaciones import MSG_LISTA_NEGRA, is_rut_bloqueado
         from .rut_validation import validar_rut_activo
 
+        if is_rut_bloqueado(str(getattr(ficha, 'rut') or '')):
+            faltan['rut'] = [MSG_LISTA_NEGRA]
         activo = validar_rut_activo(str(getattr(ficha, 'rut') or ''))
-        if activo.get('activo'):
+        if activo.get('activo') and 'rut' not in faltan:
             faltan['rut'] = [activo.get('motivo') or 'El trabajador aún está activo en SAP.']
         nac = (ficha.nacionalidad or '').strip()
         if nac in ('Extranjero', 'Extranjero-Definitiva') and not (ficha.nacionalidad_ext or '').strip():

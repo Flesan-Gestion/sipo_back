@@ -39,6 +39,12 @@ class KiptorParsingTests(SimpleTestCase):
         self.assertEqual(parse_indicador_monto('41654.38'), 41654.38)
         self.assertEqual(parse_indicador_monto('41542'), 41542.0)
 
+    def test_rut_lista_negra_no_rellena_ni_recorta(self):
+        from sipo.services.candidato_validaciones import normalize_rut_lista_negra
+
+        self.assertEqual(normalize_rut_lista_negra('9.676.775-7'), '96767757')
+        self.assertEqual(normalize_rut_lista_negra('09.676.775-7'), '096767757')
+
     def test_uf_formato_chileno_sigue_valido(self):
         self.assertEqual(parse_indicador_monto('41.678,50'), 41678.5)
         self.assertEqual(parse_indicador_monto('41.678'), 41678.0)

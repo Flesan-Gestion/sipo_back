@@ -35,7 +35,11 @@ from .views_maestros import (
     SipoRazonesSocialesView,
     SipoUbicacionesView,
 )
-from .views_portal import SipoCandidatoAccesoView, SipoPortalCandidatoView
+from .views_portal import (
+    SipoCandidatoAccesoView,
+    SipoPortalCandidatoView,
+    SipoPortalVerificarRutView,
+)
 from .views import (
     SipoBuilderEmpresasView,
     SipoCandidatoDetailView,
@@ -60,6 +64,7 @@ from .views import (
     SipoSyncSapView,
     SipoValidarCorreoView,
     SipoValidarRutView,
+    SipoVerificarRutView,
 )
 
 urlpatterns = [
@@ -176,6 +181,16 @@ urlpatterns = [
         'sipo/candidatos/validar-rut/',
         SipoValidarRutView.as_view(),
         name='sipo-validar-rut',
+    ),
+    path(
+        'sipo/candidatos/verificar-rut/',
+        SipoVerificarRutView.as_view(),
+        name='sipo-verificar-rut',
+    ),
+    path(
+        'sipo/public/ficha/<uuid:token>/verificar-rut/',
+        SipoPortalVerificarRutView.as_view(),
+        name='sipo-portal-verificar-rut',
     ),
     path(
         'sipo/public/ficha/<uuid:token>/',
